@@ -2,18 +2,11 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { getSessionUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-
-const ALLOWED = new Set([
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-  "image/gif",
-  "image/webp",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-]);
+import { mimeFromFileName } from "@/lib/mime";
 
 const MAX_BYTES = 5 * 1024 * 1024;
+const MAX_FILES_PER_USER = 50;
+const MAX_TOTAL_BYTES_PER_USER = 100 * 1024 * 1024;
 
 export async function GET() {
   const user = await getSessionUser();
@@ -76,20 +69,30 @@ export async function POST(request: Request) {
       );
     }
 
-    const mime = file.type || "application/octet-stream";
-    const name = file.name.toLowerCase();
-    const extOk =
-      name.endsWith(".pdf") ||
-      name.endsWith(".doc") ||
-      name.endsWith(".docx") ||
-      name.endsWith(".jpg") ||
-      name.endsWith(".jpeg") ||
-      name.endsWith(".png") ||
-      name.endsWith(".gif") ||
-      name.endsWith(".webp");
-    if (!ALLOWED.has(mime) && !extOk) {
+    const mime = mimeFromFileName(file.name);
+    if (!mime) {
       return NextResponse.json(
         { error: "Only PDF, images, and Word (.doc/.docx) are allowed." },
+        { status: 400 },
+      );
+    }
+
+    const usage = await sql<{ count: string; total: string }>(
+      `select count(*)::text as count, coalesce(sum(file_size), 0)::text as total
+       from materials where uploader_id = $1`,
+      [user.id],
+    );
+    const fileCount = Number(usage[0]?.count ?? 0);
+    const totalBytes = Number(usage[0]?.total ?? 0);
+    if (fileCount >= MAX_FILES_PER_USER) {
+      return NextResponse.json(
+        { error: "Upload limit reached (50 files per account)." },
+        { status: 400 },
+      );
+    }
+    if (totalBytes + file.size > MAX_TOTAL_BYTES_PER_USER) {
+      return NextResponse.json(
+        { error: "Storage quota reached (100MB per account)." },
         { status: 400 },
       );
     }

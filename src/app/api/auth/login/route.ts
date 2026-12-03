@@ -1,8 +1,20 @@
 import { NextResponse } from "next/server";
 import { createSession, verifyPassword, type Role } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { clientKey, rateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  const limited = rateLimit(clientKey(request, "login"), 10, 15 * 60 * 1000);
+  if (!limited.ok) {
+    return NextResponse.json(
+      { error: "Too many sign-in attempts. Try again shortly." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limited.retryAfterSec) },
+      },
+    );
+  }
+
   try {
     const body = await request.json();
     const email = String(body.email ?? "")
