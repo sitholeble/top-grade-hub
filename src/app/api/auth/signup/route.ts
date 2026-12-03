@@ -2,8 +2,20 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { createSession, hashPassword, type Role } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { clientKey, rateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
+  const limited = rateLimit(clientKey(request, "signup"), 5, 15 * 60 * 1000);
+  if (!limited.ok) {
+    return NextResponse.json(
+      { error: "Too many sign-up attempts. Try again shortly." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limited.retryAfterSec) },
+      },
+    );
+  }
+
   try {
     const body = await request.json();
     const email = String(body.email ?? "")

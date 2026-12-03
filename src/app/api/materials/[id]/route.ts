@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
+import { mimeFromFileName } from "@/lib/mime";
 
 export async function GET(
   _request: Request,
@@ -35,9 +36,20 @@ export async function GET(
     bytes = Buffer.from(row.file_data as ArrayBuffer);
   }
 
+  const safeMime =
+    mimeFromFileName(row.file_name) ||
+    (row.mime_type.startsWith("image/") ||
+    row.mime_type === "application/pdf" ||
+    row.mime_type === "application/msword" ||
+    row.mime_type ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      ? row.mime_type
+      : "application/octet-stream");
+
   return new NextResponse(new Uint8Array(bytes), {
     headers: {
-      "Content-Type": row.mime_type,
+      "Content-Type": safeMime,
+      "X-Content-Type-Options": "nosniff",
       "Content-Disposition": `attachment; filename="${row.file_name.replace(/"/g, "")}"`,
       "Content-Length": String(bytes.length),
     },

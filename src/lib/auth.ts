@@ -16,9 +16,16 @@ export type User = {
 };
 
 const COOKIE = "tgh_session";
-const secret = new TextEncoder().encode(
-  process.env.AUTH_SECRET?.trim() || "top-grade-hub-dev-secret-change-me",
-);
+
+function sessionSecret() {
+  const value = process.env.AUTH_SECRET?.trim();
+  if (!value) {
+    throw new Error(
+      "AUTH_SECRET is required. Set it in the environment (or Cursor app secrets) before signing sessions.",
+    );
+  }
+  return new TextEncoder().encode(value);
+}
 
 export async function hashPassword(password: string) {
   return bcrypt.hash(password, 10);
@@ -37,7 +44,7 @@ export async function createSession(user: Pick<User, "id" | "role" | "email">) {
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime("30d")
-    .sign(secret);
+    .sign(sessionSecret());
 
   const jar = await cookies();
   jar.set(COOKIE, token, {
@@ -59,7 +66,7 @@ export async function getSessionUser(): Promise<User | null> {
   const token = jar.get(COOKIE)?.value;
   if (!token) return null;
   try {
-    const { payload } = await jwtVerify(token, secret);
+    const { payload } = await jwtVerify(token, sessionSecret());
     const id = String(payload.sub ?? "");
     if (!id) return null;
     const rows = await sql<User>(
